@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+- Fixed: on some TVs (e.g. Fire TV models with a single hardware video decoder), live streams
+  stopped a few seconds in with "This stream won't play here". The hidden website's paused video
+  was opening its own decoder and taking it from the app's player; it no longer loads its video
+  until the website is actually on screen. Brief decoder errors are also retried.
+  Thanks to @mtschreiber (#1).
+
 ## 1.0.1
 
 - Fixed: right after signing in, nothing was highlighted on the Favorites screen (the hidden
