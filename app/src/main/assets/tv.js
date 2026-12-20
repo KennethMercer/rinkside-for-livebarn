@@ -569,6 +569,45 @@
   // own video paused and silent (the page stays loaded so it keeps the stream session alive).
   var suppressed = false;
 
+  // Pausing isn't enough on TVs with a single hardware video decoder: a paused video still opens one
+  // and takes it from the native player. So while the page is hidden or suppressed, its video isn't
+  // given its media source at all. The site's stream session doesn't depend on the video loading.
+  var srcDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  var heldSrc = new Map(); // video element -> blob: URL it is waiting for
+
+  function holdMedia() { return suppressed || isNativeMode(); }
+
+  function releaseMedia() {
+    if (holdMedia()) return false;
+    heldSrc.forEach(function (url, v) {
+      heldSrc.delete(v);
+      if (v.isConnected) srcDesc.set.call(v, url);
+    });
+    return true;
+  }
+
+  (function hookSrc() {
+    if (!srcDesc || !srcDesc.set || !srcDesc.configurable) return;
+    Object.defineProperty(HTMLMediaElement.prototype, 'src', {
+      configurable: true,
+      enumerable: srcDesc.enumerable,
+      get: function () { return heldSrc.has(this) ? heldSrc.get(this) : srcDesc.get.call(this); },
+      set: function (url) {
+        heldSrc.delete(this);
+        if (this.tagName === 'VIDEO' && /^blob:/.test(String(url)) && holdMedia()) {
+          heldSrc.set(this, String(url));
+          return;
+        }
+        srcDesc.set.call(this, url);
+      }
+    });
+    var removeAttribute = HTMLMediaElement.prototype.removeAttribute;
+    HTMLMediaElement.prototype.removeAttribute = function (name) {
+      if (String(name).toLowerCase() === 'src') heldSrc.delete(this);
+      return removeAttribute.apply(this, arguments);
+    };
+  })();
+
   function nativeBridge() { return window.LBTVNative || null; }
 
   function suppressWeb(on) {
@@ -577,12 +616,15 @@
       exitTheater();
       var vs = document.querySelectorAll('video');
       for (var i = 0; i < vs.length; i++) { vs[i].muted = true; vs[i].pause(); }
+    } else {
+      releaseMedia();
     }
     return suppressed;
   }
 
   function playWeb() {
     suppressed = false;
+    releaseMedia();
     var v = pickVideo();
     if (!v) return false;
     v.muted = false;
@@ -696,6 +738,7 @@
     media: media,
     scrollAt: scrollAt,
     suppressWeb: suppressWeb,
+    releaseMedia: releaseMedia,
     playWeb: playWeb,
     loadVenues: loadVenues,
     scrapeFavorites: scrapeFavorites,
