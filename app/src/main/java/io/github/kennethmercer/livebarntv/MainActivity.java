@@ -203,6 +203,7 @@ public class MainActivity extends Activity implements TvUi.Host {
             ui.focus();
         } else {
             web.requestFocus();
+            js("__lbtv.releaseMedia()"); // the page is on screen now: let its own video load
         }
     }
 
@@ -808,6 +809,7 @@ public class MainActivity extends Activity implements TvUi.Host {
         if (url == null || url.equals(webOnlyUrl)) return;
         setCursorMode(false);
         js("__lbtv.suppressWeb(true)");
+        nativePlayer.setRetryDecoder(watchingFromUi);
         nativePlayer.play(url, streamHeaders);
         if (watchingFromUi) ui.hideStatus();
     }

@@ -58,6 +58,10 @@ final class NativePlayer {
     /** Network hiccups are retried this many times (2 s apart) before giving up. */
     private static final int MAX_RETRIES = 3;
     private int retries;
+    /** The TV can take the video decoder away (e.g. another app used it): tries per stream to get it back. */
+    private static final int MAX_DECODER_RETRIES = 2;
+    private int decoderRetries;
+    private boolean retryDecoder;
 
     private static final String TAG = "LBTV";
     private static final long START_WATCHDOG_MS = 25_000;
@@ -108,8 +112,14 @@ final class NativePlayer {
         this.canSwitch = canSwitch;
     }
 
+    /** Off when the website's own player is on screen, which is the better fallback there. */
+    void setRetryDecoder(boolean retry) {
+        retryDecoder = retry;
+    }
+
     void play(String url, Map<String, String> headers) {
         release();
+        decoderRetries = 0;
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setUserAgent(userAgent)
@@ -174,6 +184,20 @@ final class NativePlayer {
                             player.prepare();
                         }
                     }, 2000);
+                    return;
+                }
+                boolean decoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                        || error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
+                        || error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED;
+                if (decoder && retryDecoder && decoderRetries < MAX_DECODER_RETRIES) {
+                    decoderRetries++;
+                    Log.w(TAG, "retrying after " + error.getErrorCodeName() + " (" + decoderRetries + ")");
+                    ExoPlayer failed = player;
+                    container.postDelayed(() -> {
+                        if (player != failed) return; // left or switched rink meanwhile
+                        player.seekToDefaultPosition();
+                        player.prepare();
+                    }, 1000);
                     return;
                 }
                 listener.onNativeFailed(error.getErrorCodeName());
